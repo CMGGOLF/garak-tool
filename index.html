@@ -814,7 +814,7 @@ tr.badrow td{background:var(--out-bg)}
   $('fBusy').addEventListener('input', updJob);
   $('fab').addEventListener('click', function () { if (view === 's') openSched(); else openEntry(); });
 
-  var schedLink = null;
+  var schedLink = null, gLink = null;
   function openEntry(id, pre) {
     editing = id ? S.entries.filter(function (e) { return e.id === id; })[0] : null;
     var e = editing;
@@ -827,14 +827,14 @@ tr.badrow td{background:var(--out-bg)}
     $('fBusy').value = e && e.b ? e.b : '';
     setPay(e ? (e.p || '') : '이');
     $('fMemo').value = e ? (e.m || '') : '';
-    schedLink = null;
+    schedLink = null; gLink = null;
     if (pre && !e) {
-      schedLink = pre.sid; $('entryTitle').textContent = '입금 처리 (장부에 기록)';
+      schedLink = pre.sid || null; gLink = pre.gref || null; $('entryTitle').textContent = '입금 처리 (장부에 기록)';
       $('fDate').value = pre.d; $('fName').value = pre.n; $('fAmt').value = pre.a ? fmt(pre.a) : '';
       $('fExtra').value = pre.x !== '' && pre.x != null ? pre.x : ''; $('fBusy').value = pre.b ? pre.b : ''; $('fMemo').value = pre.m || ''; setPay('이');
     }
     updJob();
-    $('bDel').hidden = !e; $('bNext').hidden = !!e || !!schedLink; $('bToSched').hidden = !e;
+    $('bDel').hidden = !e; $('bNext').hidden = !!e || !!schedLink || !!gLink; $('bToSched').hidden = !e;
     $('tIn').disabled = $('tOut').disabled = false;
     openSheet('shEntry');
   }
@@ -847,7 +847,8 @@ tr.badrow td{background:var(--out-bg)}
     var rec = { d: d, t: kind, n: name, a: a, x: kind === 'in' ? (x !== '' && isFinite(Number(x)) ? Number(x) : x) : '', b: kind === 'in' && bb !== '' && isFinite(Number(bb)) ? Number(bb) : 0, p: kind === 'in' ? $('fPay').value.trim() : '', m: $('fMemo').value.trim() };
     if (editing) Object.assign(editing, rec); else { rec.id = S.seq++; S.entries.push(rec); }
     if (!editing && schedLink) { var sc0 = S.sched.filter(function (z) { return z.id === schedLink; })[0]; if (sc0) sc0.done = true; }
-    schedLink = null;
+    if (!editing && gLink) { G.done[gLink] = 1; gcSaveLocal(); }
+    schedLink = null; gLink = null;
     save(); ym = d.slice(0, 7); q = '';
     if (more) {
       $('fName').value = ''; $('fAmt').value = ''; $('fExtra').value = ''; $('fBusy').value = ''; setPay('이'); $('fMemo').value = ''; updJob();
@@ -1060,7 +1061,7 @@ tr.badrow td{background:var(--out-bg)}
       var m = map[e.d] || (map[e.d] = { p: 0, f: 0 }); m.f++; nw++;
     });
     var ng = 0;
-    G.items.forEach(function (g) { if (g.d.slice(0, 7) !== ym) return; var m = map[g.d] || (map[g.d] = { p: 0, f: 0 }); m.g = (m.g || 0) + 1; ng++; });
+    G.items.forEach(function (g) { if (g.d.slice(0, 7) !== ym || G.done[g.id]) return; var m = map[g.d] || (map[g.d] = { p: 0, f: 0 }); m.g = (m.g || 0) + 1; ng++; });
     var h = '';
     WD.forEach(function (w, i) { h += '<div class="wh' + (i === 0 ? ' su' : '') + '">' + w + '</div>'; });
     for (var i = 0; i < lead; i++) h += '<div class="cd blank"></div>';
@@ -1099,13 +1100,14 @@ tr.badrow td{background:var(--out-bg)}
     }).join('') + gits.map(function (g) {
       var tg = ['<span class="tag">📅 구글 캘린더</span>'];
       if (g.m) tg.push('<span class="memo">' + esc(g.m) + '</span>');
-      return '<button type="button" class="row in" data-gid="' + esc(g.id) + '"><span class="nm">' + (g.tm ? '<span class="tm">' + esc(g.tm) + '</span>' : '') + esc(g.n) + '</span><span class="meta">' + tg.join('') + '</span></button>';
+      return '<button type="button" class="row in" data-gid="' + esc(g.id) + '"><span class="nm">' + (g.tm ? '<span class="tm">' + esc(g.tm) + '</span>' : '') + esc(g.n) + '</span><span class="meta">' + tg.join('') + '</span></button><button type="button" class="scgo" data-ggo="' + esc(g.id) + '">작업 끝 · 입금 처리</button>';
     }).join('') + '</div>';
   }
   $('scCal').addEventListener('click', function (ev) { var b = ev.target.closest('[data-day]'); if (b) { selDay = b.dataset.day; renderSched(); } });
   $('scBanner').addEventListener('click', function (ev) { if (ev.target.closest('#scAlert')) { showAlerts(true); return; } var b = ev.target.closest('#scOver'); if (b) { selDay = b.dataset.d; ym = selDay.slice(0, 7); render(); } });
   $('scList').addEventListener('click', function (ev) {
-    if (ev.target.closest('[data-gid]')) { toast('구글 캘린더 일정입니다. 수정과 삭제는 캘린더에서 해 주세요.'); return; }
+    var gg = ev.target.closest('[data-ggo],[data-gid]');
+    if (gg) { payFromG(gg.dataset.ggo || gg.dataset.gid); return; }
     var ok = ev.target.closest('[data-ok]'); if (ok) { var zz = findSc(+ok.dataset.ok); if (zz) { zz.done = true; save(); render(); toast('알림을 껐습니다'); } return; }
     var g = ev.target.closest('[data-go]'); if (g) { payFromSched(+g.dataset.go); return; }
     var w = ev.target.closest('[data-eid]'); if (w) { openEntry(+w.dataset.eid); return; }
@@ -1200,6 +1202,10 @@ tr.badrow td{background:var(--out-bg)}
   });
   $('bScUndo').addEventListener('click', function () { var z = editingSc; if (!z) return; z.done = false; save(); closeSheet(); render(); toast('완료를 취소했습니다. 장부에 넣은 내역은 그대로입니다.'); });
   $('bScPay').addEventListener('click', function () { if (editingSc) payFromSched(editingSc.id); });
+  function payFromG(id) {
+    var g = G.items.filter(function (x) { return x.id === id; })[0]; if (!g) return;
+    closeSheet(); openEntry(null, { gref: g.id, d: g.d, n: g.n, a: 0, x: '', b: 0, m: g.m });
+  }
   function payFromSched(id) {
     var z = findSc(id); if (!z) return;
     closeSheet(); openEntry(null, { sid: z.id, d: z.d, n: z.n, a: 0, x: '', b: 0, m: z.m });
@@ -1209,25 +1215,28 @@ tr.badrow td{background:var(--out-bg)}
   var GC_CLIENT = '1057314087880-mbsd02k0q8pn0aphv84qp4u51svi0d3l.apps.googleusercontent.com';
   var GC_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
   var GC_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
-  var G = { tok: '', exp: 0, on: false, items: [], q: { up: [], del: [] }, syncing: false, last: 0, err: '' };
+  var G = { tok: '', exp: 0, on: false, items: [], q: { up: [], del: [] }, done: {}, syncing: false, last: 0, err: '' };
   try {
     G.on = localStorage.getItem('ledger.gcal.on') === '1';
     var gc0 = JSON.parse(localStorage.getItem('ledger.gcal.items') || 'null');
     if (gc0 && Array.isArray(gc0.items)) { G.items = gc0.items; G.last = gc0.t || 0; }
     var gq0 = JSON.parse(localStorage.getItem('ledger.gcal.q') || 'null');
     if (gq0 && Array.isArray(gq0.up) && Array.isArray(gq0.del)) G.q = gq0;
+    var gd0 = JSON.parse(localStorage.getItem('ledger.gcal.done') || 'null');
+    if (gd0 && typeof gd0 === 'object' && !Array.isArray(gd0)) G.done = gd0;
   } catch (e) { }
   function gcSaveLocal() {
     try {
       localStorage.setItem('ledger.gcal.on', G.on ? '1' : '0');
       localStorage.setItem('ledger.gcal.items', JSON.stringify({ t: G.last, items: G.items }));
       localStorage.setItem('ledger.gcal.q', JSON.stringify(G.q));
+      localStorage.setItem('ledger.gcal.done', JSON.stringify(G.done));
     } catch (e) { }
   }
   function tokOk() { return !!G.tok && Date.now() < G.exp - 60000; }
   function gcQueueUp(id) { if (G.q.up.indexOf(id) < 0) G.q.up.push(id); gcSaveLocal(); }
   function gItemsOn(ds) {
-    return G.items.filter(function (g) { return g.d === ds; }).sort(function (a, b) { return (a.tm || '99:99') < (b.tm || '99:99') ? -1 : (a.tm || '99:99') > (b.tm || '99:99') ? 1 : 0; });
+    return G.items.filter(function (g) { return g.d === ds && !G.done[g.id]; }).sort(function (a, b) { return (a.tm || '99:99') < (b.tm || '99:99') ? -1 : (a.tm || '99:99') > (b.tm || '99:99') ? 1 : 0; });
   }
   function gcLib() {
     return new Promise(function (res, rej) {
@@ -1328,7 +1337,10 @@ tr.badrow td{background:var(--out-bg)}
       });
       pt = r.nextPageToken || '';
     } while (pt);
-    G.items = items; G.last = Date.now(); gcSaveLocal();
+    G.items = items; G.last = Date.now();
+    var alive = {}; items.forEach(function (g) { alive[g.id] = 1; });
+    Object.keys(G.done).forEach(function (k) { if (!alive[k]) delete G.done[k]; });
+    gcSaveLocal();
   }
   function gcErrText(e) {
     var m = (e && e.message) || '';
