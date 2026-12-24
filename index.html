@@ -1313,14 +1313,17 @@ tr.badrow td{background:var(--out-bg)}
         if (!ev || ev.status === 'cancelled' || !ev.start) return;
         var xp = ev.extendedProperties && ev.extendedProperties.private;
         if (xp && xp.src === 'ledger') return;
-        var n = ev.summary || '(제목 없음)';
+        var raw = (ev.summary || '').trim(), n = raw || '(제목 없음)';
+        /* 손 없는 날/이삿날 표시용 일정은 일정으로 가져오지 않음 (앱이 🏠 아이콘으로 따로 표시함). 제목이 없는 일정은 손 없는 날에 있을 때만 같은 취급 */
+        var mark = function (dd) { return /손\s*없|이삿날|이사\s*하기\s*좋은/.test(raw) || (!raw && isSon(dd)); };
         var m = [ev.location, (ev.description || '').replace(/<[^>]*>/g, ' ')].filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim().slice(0, 120);
         if (ev.start.date) {
           var d0 = ev.start.date, d1 = ev.end && ev.end.date ? ev.end.date : ymdAdd(d0, 1), k = 0, dd = d0;
-          while (dd < d1 && k < 93) { items.push({ id: ev.id + '|' + dd, d: dd, tm: '', n: n, m: m }); k++; dd = ymdAdd(d0, k); }
+          while (dd < d1 && k < 93) { if (!mark(dd)) items.push({ id: ev.id + '|' + dd, d: dd, tm: '', n: n, m: m }); k++; dd = ymdAdd(d0, k); }
         } else if (ev.start.dateTime) {
           var t = new Date(ev.start.dateTime);
-          items.push({ id: ev.id, d: t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()), tm: pad(t.getHours()) + ':' + pad(t.getMinutes()), n: n, m: m });
+          var td0 = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
+          if (!mark(td0)) items.push({ id: ev.id, d: td0, tm: pad(t.getHours()) + ':' + pad(t.getMinutes()), n: n, m: m });
         }
       });
       pt = r.nextPageToken || '';
