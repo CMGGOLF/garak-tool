@@ -98,6 +98,8 @@ button{cursor:pointer}
 .alrow .dd.over{background:var(--out-bg);color:var(--out)}
 .alrow button{border:1px solid var(--line);background:var(--field);border-radius:10px;min-height:40px;padding:0 10px;font-size:13px}
 
+.cd .bd.gc{background:var(--surface2);color:var(--muted);border:1px solid var(--line);line-height:1.4}
+.gcbar{margin:0 0 4px;padding:0}
 /* 합계 */
 .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .tiles .tile{grid-column:span 2}
@@ -221,6 +223,7 @@ tr.badrow td{background:var(--out-bg)}
   <div id="list" style="display:flex;flex-direction:column;gap:12px"></div>
 </main>
 <main class="wrap" id="vSched" hidden>
+  <div class="cloudbar gcbar" id="gcBar" hidden><span id="gcMsg"></span><button type="button" id="gcBtn">연결</button></div>
   <div id="scBanner"></div>
   <section class="cal" id="scCal" aria-label="월 달력"></section>
   <p class="sub" id="scSum"></p>
@@ -270,7 +273,7 @@ tr.badrow td{background:var(--out-bg)}
   <form id="fSched" autocomplete="off">
     <div class="two dt"><label>날짜<input id="scDate" type="date" required></label><label>시간<input id="scTime" type="time"></label></div>
     <label id="scEndW">끝나는 날 (여러 날 같은 일정이면 입력)<input id="scEnd" type="date"></label>
-    <label>종류<select id="scKind"><option value="w">작업 일정 (입금 처리 있음)</option><option value="p">개인 일정 (알림 없음)</option><option value="r">알림 일정 (앱 열 때 알려줌)</option></select></label>
+    <label id="scKindW">종류<select id="scKind"><option value="w">작업 일정 (입금 처리 있음)</option><option value="p">개인 일정 (알림 없음)</option><option value="r">알림 일정 (앱 열 때 알려줌)</option></select></label>
     <label id="scLeadW" hidden>며칠 전부터 알려줄까요<select id="scLead"><option value="0">당일부터</option><option value="1">1일 전부터</option><option value="3" selected>3일 전부터</option><option value="7">7일 전부터</option><option value="14">14일 전부터</option></select></label>
     <label><span id="scNameL">업체 (동네)</span><input id="scName" list="dlName" required></label>
     <label>메모<input id="scMemo" placeholder="주소, 층수, 연락처 등"></label>
@@ -292,6 +295,9 @@ tr.badrow td{background:var(--out-bg)}
   <h2>메뉴</h2>
   <div class="menu">
     <button type="button" data-act="cloud"><b id="cloudT">서버 저장 로그인</b><span id="cloudS"></span></button>
+    <button type="button" data-act="gcal"><b id="gcT">구글 캘린더 연결</b><span id="gcS"></span></button>
+    <button type="button" data-act="gcalUp" id="gcUpB" hidden><b>일정 전부 구글 캘린더에 올리기</b><span>오늘부터 남은 일정 중 아직 안 올린 것을 보냅니다</span></button>
+    <button type="button" data-act="gcalOff" id="gcOffB" class="dg" hidden><b>구글 캘린더 연결 해제</b><span>이 폰에서 캘린더 연결과 가져온 일정 표시를 끕니다 (캘린더의 일정은 그대로)</span></button>
     <button type="button" data-act="import"><b>엑셀 가져오기</b><span>월별 시트가 있는 .xlsx 파일을 읽어옵니다</span></button>
     <button type="button" data-act="fixedAdd"><b>이 달 고정지출 넣기</b><span id="fxHint"></span></button>
     <button type="button" data-act="fixedEdit"><b>고정지출 설정</b><span>주차, 국민연금, 콜회비 같은 매달 같은 항목</span></button>
@@ -342,6 +348,7 @@ tr.badrow td{background:var(--out-bg)}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 /* 입출금 엑셀 가져오기 코어: 시트(월별) -> 항목 배열 + 시트 합계 대조 리포트 */
 (function (root) {
@@ -888,13 +895,16 @@ tr.badrow td{background:var(--out-bg)}
     $('storeNote').textContent = storeOk
       ? '내역은 이 휴대폰의 브라우저에만 저장됩니다. 브라우저 데이터를 지우면 사라지니 가끔 전체 백업을 복사해 두세요.'
       : '지금 이 브라우저는 저장을 막고 있어 앱을 닫으면 내역이 사라질 수 있습니다. 시크릿 창이면 일반 창에서 열어 주세요.';
-    cloudUI();
+    cloudUI(); gcUI();
     openSheet('shMenu');
   });
   $('shMenu').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-act]'); if (!b) return;
     var act = b.dataset.act;
     if (act === 'cloud') { closeSheet(); if (cloud.user) cloudLogout(); else cloudLogin(); }
+    else if (act === 'gcal') { closeSheet(); gcRun(true); }
+    else if (act === 'gcalUp') { closeSheet(); gcUploadAll(); }
+    else if (act === 'gcalOff') { closeSheet(); gcOff(); }
     else if (act === 'import') { closeSheet(); $('file').click(); }
     else if (act === 'fixedAdd') { var n = addFixed(ym); closeSheet(); render(); toast(n ? ('고정지출 ' + n + '건을 넣었습니다') : '넣을 항목이 없거나 이미 모두 있습니다'); }
     else if (act === 'fixedEdit') { renderFixed(); openSheet('shFixed'); }
@@ -952,7 +962,7 @@ tr.badrow td{background:var(--out-bg)}
       if (Array.isArray(o.fixed)) S.fixed = o.fixed.filter(function (f) { return f && f.n; }).map(function (f) { return { n: String(f.n), a: Number(f.a) || 0, m: String(f.m || '') }; });
       if (Array.isArray(o.sched)) {
         var ss = [], sq = 1;
-        o.sched.forEach(function (z) { if (z && /^\d{4}-\d{2}-\d{2}$/.test(z.d)) ss.push({ id: sq++, d: z.d, tm: String(z.tm || ''), n: String(z.n || ''), m: String(z.m || ''), k: z.k === 'r' ? 'r' : z.k === 'p' ? 'p' : 'w', lead: Number(z.lead) || 0, done: !!z.done }); });
+        o.sched.forEach(function (z) { if (z && /^\d{4}-\d{2}-\d{2}$/.test(z.d)) ss.push({ id: sq++, d: z.d, tm: String(z.tm || ''), n: String(z.n || ''), m: String(z.m || ''), k: z.k === 'r' ? 'r' : z.k === 'p' ? 'p' : 'w', lead: Number(z.lead) || 0, done: !!z.done, gid: z.gid ? String(z.gid) : '' }); });
         S.sched = ss; S.sseq = sq;
       }
       save(); closeSheet(); render(); toast('복원했습니다');
@@ -1030,6 +1040,7 @@ tr.badrow td{background:var(--out-bg)}
   function isSon(ds) { var l = lunarDay(ds); return l === 9 || l === 10 || l === 19 || l === 20 || l === 29 || l === 30; }
 
   function renderSched() {
+    gcUI();
     var Y = +ym.slice(0, 4), M = +ym.slice(5);
     var dim = new Date(Y, M, 0).getDate(), lead = new Date(Y, M - 1, 1).getDay();
     if (!selDay || selDay.slice(0, 7) !== ym) selDay = ym === CUR ? today() : ym + '-01';
@@ -1048,16 +1059,18 @@ tr.badrow td{background:var(--out-bg)}
       if (e.t !== 'in' || e.d.slice(0, 7) !== ym) return;
       var m = map[e.d] || (map[e.d] = { p: 0, f: 0 }); m.f++; nw++;
     });
+    var ng = 0;
+    G.items.forEach(function (g) { if (g.d.slice(0, 7) !== ym) return; var m = map[g.d] || (map[g.d] = { p: 0, f: 0 }); m.g = (m.g || 0) + 1; ng++; });
     var h = '';
     WD.forEach(function (w, i) { h += '<div class="wh' + (i === 0 ? ' su' : '') + '">' + w + '</div>'; });
     for (var i = 0; i < lead; i++) h += '<div class="cd blank"></div>';
     for (var d = 1; d <= dim; d++) {
       var ds = ym + '-' + pad(d), m = map[ds], dow = (lead + d - 1) % 7;
       h += '<button type="button" class="cd' + (dow === 0 ? ' su' : '') + (ds === td ? ' today' : '') + (ds === selDay ? ' sel' : '') + '" data-day="' + ds + '"><span class="dn">' + d + '</span>' +
-        (showSon && isSon(ds) ? '<span class="ics" title="손 없는 날">🏠</span>' : '') + (m && m.r ? '<span class="bd rm">🔔' + m.r + '</span>' : '') + (m && m.q ? '<span class="bd pn">📌' + m.q + '</span>' : '') + (m && m.p ? '<span class="bd">' + m.p + '건</span>' : '') + (m && m.f ? '<span class="bd fin">✓' + m.f + '</span>' : '') + '</button>';
+        (showSon && isSon(ds) ? '<span class="ics" title="손 없는 날">🏠</span>' : '') + (m && m.r ? '<span class="bd rm">🔔' + m.r + '</span>' : '') + (m && m.q ? '<span class="bd pn">📌' + m.q + '</span>' : '') + (m && m.p ? '<span class="bd">' + m.p + '건</span>' : '') + (m && m.f ? '<span class="bd fin">✓' + m.f + '</span>' : '') + (m && m.g ? '<span class="bd gc">📅' + m.g + '</span>' : '') + '</button>';
     }
     $('scCal').innerHTML = h;
-    $('scSum').textContent = ymLabel(ym) + ' 예정 ' + np + '건 · 장부 작업 ' + nw + '건';
+    $('scSum').textContent = ymLabel(ym) + ' 예정 ' + np + '건 · 장부 작업 ' + nw + '건' + (ng ? ' · 캘린더 ' + ng + '건' : '');
 
     var over = S.sched.filter(function (z) { return (z.k || 'w') === 'w' && !z.done && z.d < td; }).sort(function (a, b) { return scKey(a) < scKey(b) ? -1 : 1; });
     var als = alertList();
@@ -1067,7 +1080,8 @@ tr.badrow td{background:var(--out-bg)}
     var sonNote = showSon && isSon(selDay) ? '<p class="sub">🏠 손 없는 날 (음력 ' + lunarDay(selDay) + '일)</p>' : '';
     var works = S.entries.filter(function (e) { return e.t === 'in' && e.d === selDay; }).sort(function (a, b) { return a.id - b.id; });
     var items = S.sched.filter(function (z) { return z.d === selDay && !z.done; }).sort(function (a, b) { return scKey(a) < scKey(b) ? -1 : scKey(a) > scKey(b) ? 1 : a.id - b.id; });
-    if (!items.length && !works.length) { $('scList').innerHTML = sonNote + '<div class="empty"><h2>' + Number(selDay.slice(5, 7)) + '월 ' + Number(selDay.slice(8, 10)) + '일 (' + wd(selDay) + ') 일정 없음</h2><p>오른쪽 아래 + 버튼으로 이 날짜에 일정을 추가합니다.</p></div>'; return; }
+    var gits = gItemsOn(selDay);
+    if (!items.length && !works.length && !gits.length) { $('scList').innerHTML = sonNote + '<div class="empty"><h2>' + Number(selDay.slice(5, 7)) + '월 ' + Number(selDay.slice(8, 10)) + '일 (' + wd(selDay) + ') 일정 없음</h2><p>오른쪽 아래 + 버튼으로 이 날짜에 일정을 추가합니다.</p></div>'; return; }
     $('scList').innerHTML = sonNote + '<div class="day">' + dayHead(selDay, false, 0) + items.map(function (z) {
       var tags = [];
       if (z.k === 'p') tags.push('<span class="tag">📌 개인 일정</span>');
@@ -1082,11 +1096,16 @@ tr.badrow td{background:var(--out-bg)}
       if (e.p === 'x') tags.push('<span class="tag wait">입금전</span>');
       if (e.m) tags.push('<span class="memo">' + esc(e.m) + '</span>');
       return '<button type="button" class="row in" data-eid="' + e.id + '"><span class="nm">' + esc(e.n) + '</span><span class="meta">' + tags.join('') + '</span></button>';
+    }).join('') + gits.map(function (g) {
+      var tg = ['<span class="tag">📅 구글 캘린더</span>'];
+      if (g.m) tg.push('<span class="memo">' + esc(g.m) + '</span>');
+      return '<button type="button" class="row in" data-gid="' + esc(g.id) + '"><span class="nm">' + (g.tm ? '<span class="tm">' + esc(g.tm) + '</span>' : '') + esc(g.n) + '</span><span class="meta">' + tg.join('') + '</span></button>';
     }).join('') + '</div>';
   }
   $('scCal').addEventListener('click', function (ev) { var b = ev.target.closest('[data-day]'); if (b) { selDay = b.dataset.day; renderSched(); } });
   $('scBanner').addEventListener('click', function (ev) { if (ev.target.closest('#scAlert')) { showAlerts(true); return; } var b = ev.target.closest('#scOver'); if (b) { selDay = b.dataset.d; ym = selDay.slice(0, 7); render(); } });
   $('scList').addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-gid]')) { toast('구글 캘린더 일정입니다. 수정과 삭제는 캘린더에서 해 주세요.'); return; }
     var ok = ev.target.closest('[data-ok]'); if (ok) { var zz = findSc(+ok.dataset.ok); if (zz) { zz.done = true; save(); render(); toast('알림을 껐습니다'); } return; }
     var g = ev.target.closest('[data-go]'); if (g) { payFromSched(+g.dataset.go); return; }
     var w = ev.target.closest('[data-eid]'); if (w) { openEntry(+w.dataset.eid); return; }
@@ -1136,9 +1155,10 @@ tr.badrow td{background:var(--out-bg)}
     $('scName').value = z ? z.n : '';
     $('scMemo').value = z ? (z.m || '') : '';
     $('scEnd').value = ''; $('scEndW').hidden = !!z;
-    $('scKind').value = z ? (z.k === 'r' ? 'r' : z.k === 'p' ? 'p' : 'w') : (pre ? 'p' : 'w'); $('scLead').value = z && z.k === 'r' ? String(z.lead || 0) : '3';
+    $('scKind').value = z ? (z.k === 'r' ? 'r' : z.k === 'p' ? 'p' : 'w') : 'w'; $('scLead').value = z && z.k === 'r' ? String(z.lead || 0) : '3';
     if (pre) { $('scDate').value = pre.d; $('scName').value = pre.n; $('scMemo').value = pre.m || ''; $('scTitle').textContent = '일정으로 옮기기'; }
     syncKind();
+    $('scKindW').hidden = !(z && z.k !== 'w');
     $('dlName').innerHTML = freq('in', 'n').slice(0, 200).map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join('');
     $('bScPay').hidden = !z || z.done || z.k === 'r' || z.k === 'p'; $('bScUndo').hidden = !z || !z.done; $('bScDel').hidden = !z;
     openSheet('shSched');
@@ -1149,7 +1169,7 @@ tr.badrow td{background:var(--out-bg)}
     if (!d || !name) { toast('날짜와 업체를 확인해 주세요.'); return; }
     var kd = $('scKind').value, isR = kd === 'r';
     var rec = { d: d, tm: $('scTime').value, n: name, m: $('scMemo').value.trim(), k: kd === 'r' ? 'r' : kd === 'p' ? 'p' : 'w', lead: isR ? parseInt($('scLead').value, 10) || 0 : 0 };
-    var cnt = 1;
+    var cnt = 1, newIds = [];
     if (editingSc) Object.assign(editingSc, rec);
     else {
       var end = $('scEnd').value;
@@ -1161,16 +1181,21 @@ tr.badrow td{background:var(--out-bg)}
         days = [];
         for (; cur <= stop; cur.setDate(cur.getDate() + 1)) days.push(cur.getFullYear() + '-' + pad(cur.getMonth() + 1) + '-' + pad(cur.getDate()));
       }
-      days.forEach(function (dd) { S.sched.push({ id: S.sseq++, d: dd, tm: rec.tm, n: rec.n, m: rec.m, k: rec.k, lead: rec.lead, done: false }); });
+      days.forEach(function (dd) { var o = { id: S.sseq++, d: dd, tm: rec.tm, n: rec.n, m: rec.m, k: rec.k, lead: rec.lead, done: false }; S.sched.push(o); newIds.push(o.id); });
       cnt = days.length;
       if (movingEid != null) { S.entries = S.entries.filter(function (e) { return e.id !== movingEid; }); movingEid = null; }
     }
+    if (G.on) (editingSc ? [editingSc.id] : newIds).forEach(gcQueueUp);
     save(); selDay = d; ym = d.slice(0, 7); closeSheet(); render(); toast(cnt > 1 ? cnt + '일 일정을 저장했습니다' : '일정을 저장했습니다');
+    if (G.on) gcRun(true);
   });
   $('bScDel').addEventListener('click', function () {
     var z = editingSc; if (!z) return;
     ask('이 일정을 삭제할까요?', z.n + ' ' + z.d, '삭제', true).then(function (ok) {
-      if (!ok) return; S.sched = S.sched.filter(function (k) { return k !== z; }); save(); closeSheet(); render(); toast('삭제했습니다');
+      if (!ok) return;
+      if (G.on) { G.q.up = G.q.up.filter(function (i) { return i !== z.id; }); if (z.gid && G.q.del.indexOf(z.gid) < 0) G.q.del.push(z.gid); gcSaveLocal(); }
+      S.sched = S.sched.filter(function (k) { return k !== z; }); save(); closeSheet(); render(); toast('삭제했습니다');
+      if (G.on) gcRun(true);
     });
   });
   $('bScUndo').addEventListener('click', function () { var z = editingSc; if (!z) return; z.done = false; save(); closeSheet(); render(); toast('완료를 취소했습니다. 장부에 넣은 내역은 그대로입니다.'); });
@@ -1178,6 +1203,187 @@ tr.badrow td{background:var(--out-bg)}
   function payFromSched(id) {
     var z = findSc(id); if (!z) return;
     closeSheet(); openEntry(null, { sid: z.id, d: z.d, n: z.n, a: 0, x: '', b: 0, m: z.m });
+  }
+
+  /* ---------- 구글 캘린더 연동 (기본 캘린더) ---------- */
+  var GC_CLIENT = '1057314087880-mbsd02k0q8pn0aphv84qp4u51svi0d3l.apps.googleusercontent.com';
+  var GC_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+  var GC_API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+  var G = { tok: '', exp: 0, on: false, items: [], q: { up: [], del: [] }, syncing: false, last: 0, err: '' };
+  try {
+    G.on = localStorage.getItem('ledger.gcal.on') === '1';
+    var gc0 = JSON.parse(localStorage.getItem('ledger.gcal.items') || 'null');
+    if (gc0 && Array.isArray(gc0.items)) { G.items = gc0.items; G.last = gc0.t || 0; }
+    var gq0 = JSON.parse(localStorage.getItem('ledger.gcal.q') || 'null');
+    if (gq0 && Array.isArray(gq0.up) && Array.isArray(gq0.del)) G.q = gq0;
+  } catch (e) { }
+  function gcSaveLocal() {
+    try {
+      localStorage.setItem('ledger.gcal.on', G.on ? '1' : '0');
+      localStorage.setItem('ledger.gcal.items', JSON.stringify({ t: G.last, items: G.items }));
+      localStorage.setItem('ledger.gcal.q', JSON.stringify(G.q));
+    } catch (e) { }
+  }
+  function tokOk() { return !!G.tok && Date.now() < G.exp - 60000; }
+  function gcQueueUp(id) { if (G.q.up.indexOf(id) < 0) G.q.up.push(id); gcSaveLocal(); }
+  function gItemsOn(ds) {
+    return G.items.filter(function (g) { return g.d === ds; }).sort(function (a, b) { return (a.tm || '99:99') < (b.tm || '99:99') ? -1 : (a.tm || '99:99') > (b.tm || '99:99') ? 1 : 0; });
+  }
+  function gcLib() {
+    return new Promise(function (res, rej) {
+      var n = 0;
+      (function w() {
+        if (window.google && google.accounts && google.accounts.oauth2) res();
+        else if (++n > 60) rej(new Error('lib'));
+        else setTimeout(w, 100);
+      })();
+    });
+  }
+  function gcToken(interactive) {
+    if (tokOk()) return Promise.resolve();
+    return gcLib().then(function () {
+      return new Promise(function (res, rej) {
+        var cfg = {
+          client_id: GC_CLIENT, scope: GC_SCOPE, prompt: G.on ? '' : 'consent',
+          callback: function (r) {
+            if (r && r.access_token) { G.tok = r.access_token; G.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; if (!G.on) { G.on = true; gcSaveLocal(); } res(); }
+            else rej(new Error((r && r.error) || 'denied'));
+          },
+          error_callback: function (e) { rej(new Error((e && e.type) || 'popup')); }
+        };
+        if (cloud.user && cloud.user.email) cfg.hint = cloud.user.email;
+        var tc = google.accounts.oauth2.initTokenClient(cfg);
+        tc.requestAccessToken({ prompt: cfg.prompt });
+      });
+    });
+  }
+  function gcFetch(method, url, body) {
+    return fetch(url, { method: method, headers: { 'Authorization': 'Bearer ' + G.tok, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
+      if (r.status === 401) { G.tok = ''; G.exp = 0; var e = new Error('인증이 만료되었습니다'); e.status = 401; throw e; }
+      if (r.status === 204) return null;
+      return r.json().then(function (j) {
+        if (!r.ok) { var e2 = new Error((j && j.error && j.error.message) || ('오류 ' + r.status)); e2.status = r.status; throw e2; }
+        return j;
+      });
+    });
+  }
+  function ymdAdd(d, k) { var t = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + k); return t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()); }
+  function hmAdd(tm, mins) { var h = +tm.slice(0, 2), m = +tm.slice(3, 5) + mins; h += Math.floor(m / 60); m = m % 60; if (h > 23) { h = 23; m = 59; } return pad(h) + ':' + pad(m); }
+  /* 앱 일정 -> 캘린더 일정. 작업은 알람 없음, 개인/알림은 전날 오전 9시 + 당일 오전 9시 알람 */
+  function gcBody(z) {
+    var alarm = z.k === 'p' || z.k === 'r';
+    var b = { summary: z.n, description: z.m || '', extendedProperties: { private: { src: 'ledger', sid: String(z.id) } } };
+    var tm = z.tm || (alarm ? '09:00' : '');
+    if (tm) {
+      b.start = { dateTime: z.d + 'T' + tm + ':00', timeZone: 'Asia/Seoul' };
+      b.end = { dateTime: z.d + 'T' + hmAdd(tm, alarm ? 30 : 60) + ':00', timeZone: 'Asia/Seoul' };
+    } else { b.start = { date: z.d }; b.end = { date: ymdAdd(z.d, 1) }; }
+    b.reminders = alarm ? { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }, { method: 'popup', minutes: 1440 }] } : { useDefault: false, overrides: [] };
+    return b;
+  }
+  async function gcPush() {
+    var dels = G.q.del.slice(), i;
+    for (i = 0; i < dels.length; i++) {
+      try { await gcFetch('DELETE', GC_API + '/' + encodeURIComponent(dels[i])); } catch (e) { if (e.status !== 404 && e.status !== 410) throw e; }
+      G.q.del = G.q.del.filter(function (x) { return x !== dels[i]; });
+      gcSaveLocal();
+    }
+    var ups = G.q.up.slice(), changed = false;
+    for (i = 0; i < ups.length; i++) {
+      var z = findSc(ups[i]);
+      if (z && !(z.done && z.k === 'w' && !z.gid)) {
+        var body = gcBody(z), res;
+        try { res = z.gid ? await gcFetch('PUT', GC_API + '/' + encodeURIComponent(z.gid), body) : await gcFetch('POST', GC_API, body); }
+        catch (e) { if (z.gid && (e.status === 404 || e.status === 410)) res = await gcFetch('POST', GC_API, body); else throw e; }
+        if (res && res.id && z.gid !== res.id) { z.gid = res.id; changed = true; }
+      }
+      G.q.up = G.q.up.filter(function (x) { return x !== ups[i]; });
+      gcSaveLocal();
+    }
+    if (changed) save();
+  }
+  /* 캘린더 -> 앱 (읽기 전용으로 표시). 앱이 보낸 일정은 제외 */
+  async function gcImport() {
+    var now = new Date(), from = new Date(now.getFullYear(), now.getMonth() - 2, 1), to = new Date(now.getFullYear(), now.getMonth() + 13, 1);
+    var items = [], pt = '';
+    do {
+      var u = GC_API + '?singleEvents=true&orderBy=startTime&maxResults=2500&timeMin=' + encodeURIComponent(from.toISOString()) + '&timeMax=' + encodeURIComponent(to.toISOString()) + (pt ? '&pageToken=' + encodeURIComponent(pt) : '');
+      var r = await gcFetch('GET', u);
+      (r.items || []).forEach(function (ev) {
+        if (!ev || ev.status === 'cancelled' || !ev.start) return;
+        var xp = ev.extendedProperties && ev.extendedProperties.private;
+        if (xp && xp.src === 'ledger') return;
+        var n = ev.summary || '(제목 없음)';
+        var m = [ev.location, (ev.description || '').replace(/<[^>]*>/g, ' ')].filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (ev.start.date) {
+          var d0 = ev.start.date, d1 = ev.end && ev.end.date ? ev.end.date : ymdAdd(d0, 1), k = 0, dd = d0;
+          while (dd < d1 && k < 93) { items.push({ id: ev.id + '|' + dd, d: dd, tm: '', n: n, m: m }); k++; dd = ymdAdd(d0, k); }
+        } else if (ev.start.dateTime) {
+          var t = new Date(ev.start.dateTime);
+          items.push({ id: ev.id, d: t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()), tm: pad(t.getHours()) + ':' + pad(t.getMinutes()), n: n, m: m });
+        }
+      });
+      pt = r.nextPageToken || '';
+    } while (pt);
+    G.items = items; G.last = Date.now(); gcSaveLocal();
+  }
+  function gcErrText(e) {
+    var m = (e && e.message) || '';
+    if (/popup_failed_to_open/.test(m)) return '팝업이 막혔습니다. 아래 버튼을 눌러 주세요.';
+    if (/popup_closed|popup/.test(m)) return '';
+    if (/access_denied|denied/.test(m)) return '권한이 허용되지 않았습니다.';
+    if (/lib/.test(m)) return '구글 로그인 도구를 불러오지 못했습니다. 인터넷을 확인해 주세요.';
+    return m.slice(0, 90);
+  }
+  async function gcRun(interactive) {
+    if (G.syncing) return;
+    G.syncing = true; G.err = ''; gcUI();
+    try {
+      await gcToken(interactive);
+      await gcPush();
+      await gcImport();
+    } catch (e) { G.err = gcErrText(e); }
+    G.syncing = false; gcSaveLocal(); render();
+  }
+  function gcUploadAll() {
+    if (!G.on) { toast('먼저 구글 캘린더를 연결해 주세요.'); return; }
+    var td = today();
+    var list = S.sched.filter(function (z) { return z.d >= td && !z.done && !z.gid; });
+    if (!list.length) { toast('올릴 일정이 없습니다 (오늘부터 남은 일정 중 아직 안 올린 것이 없음)'); return; }
+    ask('일정 ' + list.length + '건을 올릴까요?', '오늘부터 남은 일정 중 아직 구글 캘린더에 없는 것만 보냅니다. 개인·알림 일정은 전날과 당일 오전 9시 알람이 붙습니다.', '올리기', false).then(function (ok) {
+      if (!ok) return;
+      list.forEach(function (z) { gcQueueUp(z.id); });
+      gcRun(true);
+    });
+  }
+  function gcOff() {
+    ask('구글 캘린더 연결을 해제할까요?', '이 폰에서 캘린더 연결과 가져온 일정 표시가 꺼집니다. 캘린더에 이미 있는 일정은 그대로입니다.', '해제', true).then(function (ok) {
+      if (!ok) return;
+      try { if (G.tok && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(G.tok, function () { }); } catch (e) { }
+      G.on = false; G.tok = ''; G.exp = 0; G.items = []; G.q = { up: [], del: [] }; G.err = ''; gcSaveLocal(); render(); toast('연결을 해제했습니다');
+    });
+  }
+  function gcUI() {
+    var bar = $('gcBar'); if (!bar) return;
+    var n = G.q.up.length + G.q.del.length, msg = '', btn = '', show = true;
+    if (!G.on) { msg = '📅 구글 캘린더와 연결하면 캘린더 일정이 여기에 보입니다.'; btn = '연결'; }
+    else if (G.syncing) { msg = '📅 구글 캘린더 동기화 중…'; }
+    else if (!tokOk()) { msg = '📅 ' + (G.err || '구글 캘린더 새로고침이 필요합니다.') + (n ? ' (보낼 일정 ' + n + '건 대기)' : ''); btn = '새로고침'; }
+    else if (G.err) { msg = '📅 구글 캘린더: ' + G.err; btn = '다시'; }
+    else show = false;
+    bar.hidden = !show;
+    $('gcMsg').textContent = msg; $('gcBtn').textContent = btn; $('gcBtn').hidden = !btn;
+    var t = $('gcT'); if (!t) return;
+    var lt = G.last ? new Date(G.last) : null;
+    t.textContent = G.on ? '구글 캘린더 지금 동기화' : '구글 캘린더 연결';
+    $('gcS').textContent = G.on ? ((lt ? '마지막 동기화 ' + pad(lt.getHours()) + ':' + pad(lt.getMinutes()) : '아직 동기화 전') + (n ? ' · 대기 ' + n + '건' : '')) : '캘린더 일정을 가져오고, 앱 일정을 캘린더로 보냅니다';
+    $('gcUpB').hidden = !G.on; $('gcOffB').hidden = !G.on;
+  }
+  function gcInit() {
+    $('gcBtn').addEventListener('click', function () { gcRun(true); });
+    /* 앱을 연 뒤 처음 터치할 때 한 번 자동으로 캘린더를 새로고침 (구글 로그인 창은 터치 직후에만 열 수 있음) */
+    if (G.on) document.addEventListener('click', function once() { document.removeEventListener('click', once, true); if (G.on && !tokOk()) gcRun(true); }, true);
+    gcUI();
   }
 
   load();
@@ -1189,6 +1395,7 @@ tr.badrow td{background:var(--out-bg)}
   $('cloudLogin').addEventListener('click', cloudLogin);
   cloudUI();
   startCloud();
+  gcInit();
 })();
 </script>
 
